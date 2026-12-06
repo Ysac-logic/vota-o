@@ -1,0 +1,85 @@
+@import url('/fontes/400.css');
+@import url('/fontes/700.css');
+
+:root {
+  --azul-950: #081a3e;
+  --azul-900: #0b2559;
+  --azul-700: #123c8c;
+  --azul-600: #1c55c0;
+  --azul-100: #e3ecfb;
+  --azul-50: #f2f6fd;
+  --fundo: #f3f5f9;
+  --sup: #fff;
+  --linha: #dae0ea;
+  --borda: #8d97aa;
+  --texto: #172033;
+  --texto-2: #4c576a;
+  --verde: #0f7a41;
+  --verde-100: #ddf2e5;
+  --ambar: #854d00;
+  --ambar-100: #ffeecb;
+  --vermelho: #b3261e;
+  --vermelho-100: #fbe4e2;
+  --ouro: #e0a92b;
+  --raio: 14px;
+  --sombra: 0 1px 2px rgb(11 37 89 / 0.06), 0 10px 28px -16px rgb(11 37 89 / 0.25);
+  --mola: cubic-bezier(0.2, 0.8, 0.2, 1);
+  font-family: 'Atkinson Hyperlegible', system-ui, sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--fundo); color: var(--texto); line-height: 1.5; }
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3 { line-height: 1.2; text-wrap: balance; }
+img { max-width: 100%; }
+button, input, select, textarea { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--azul-600); outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.icone { width: 1.25em; height: 1.25em; flex: none; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; padding: 8px 18px; border: 1px solid var(--linha); border-radius: 10px;
+  background: var(--sup); color: var(--texto); font-weight: 700; line-height: 1.2; text-decoration: none; cursor: pointer;
+  touch-action: manipulation; transition: background-color 0.18s, border-color 0.18s, transform 0.12s, box-shadow 0.18s;
+}
+.btn:hover:not(:disabled) { border-color: var(--azul-600); box-shadow: var(--sombra); }
+.btn:active:not(:disabled) { transform: scale(0.97); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-primario { background: var(--azul-700); border-color: var(--azul-700); color: #fff; }
+.btn-primario:hover:not(:disabled) { background: var(--azul-600); }
+.btn-sucesso { background: var(--verde); border-color: var(--verde); color: #fff; }
+.btn-perigo { background: var(--vermelho); border-color: var(--vermelho); color: #fff; }
+.btn-fantasma { background: transparent; border-color: transparent; color: inherit; }
+.btn-grande { min-height: 58px; padding: 12px 30px; font-size: 1.15rem; letter-spacing: 0.02em; }
+.btn-pequeno { min-height: 38px; padding: 6px 11px; font-size: 0.9rem; }
+
+label.campo { display: grid; gap: 6px; font-weight: 700; font-size: 0.95rem; }
+label.campo small { font-weight: 400; color: var(--texto-2); }
+input:not([type='checkbox'], [type='range'], [type='file']), select, textarea {
+  width: 100%; min-height: 44px; padding: 9px 12px; background: #fff; border: 1px solid var(--borda); border-radius: 10px; font-weight: 400;
+}
+textarea { min-height: 96px; resize: vertical; }
+.marcar { display: flex; gap: 10px; align-items: center; min-height: 36px; cursor: pointer; }
+.marcar input { width: 20px; height: 20px; accent-color: var(--azul-700); flex: none; }
+
+.selo { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 99px; font-size: 0.82rem; font-weight: 700; white-space: nowrap; }
+.selo-cinza { background: #e9ecf2; color: #3d4759; }
+.selo-azul { background: var(--azul-100); color: var(--azul-700); }
+.selo-escuro { background: var(--azul-900); color: #fff; }
+.selo-verde { background: var(--verde-100); color: #0a5c30; }
+.selo-ambar { background: var(--ambar-100); color: var(--ambar); }
+.selo-vermelho { background: var(--vermelho-100); color: #8c1d17; }
+
+.cartao { background: var(--sup); border: 1px solid var(--linha); border-radius: var(--raio); padding: 20px; box-shadow: var(--sombra); min-width: 0; }
+.erro { color: var(--vermelho); font-weight: 700; min-height: 1.5em; }
+.demo { position: fixed; z-index: 90; left: 50%; top: 0; transform: translateX(-50%); padding: 0 10px; border-radius: 0 0 6px 6px; background: var(--ouro); color: #251a00; font-size: 0.6rem; line-height: 1.5; font-weight: 700; white-space: nowrap; pointer-events: none; }
+
+@keyframes surgir { from { opacity: 0; transform: translateY(10px); } }
+@keyframes girar { to { transform: rotate(360deg); } }
+@keyframes pulsar { 50% { opacity: 0.55; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

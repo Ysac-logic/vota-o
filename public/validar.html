@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Validar relatório · Votação IML</title>
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/publico.css">
+</head>
+<body class="publico">
+  <main>
+    <img data-marca src="/imagens/marca.svg" alt="Logo da Igreja Metodista Livre">
+    <h1>Validar relatório</h1>
+    <form class="cartao">
+      <label class="campo">Código de verificação<input name="codigo" required autocomplete="off" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"></label>
+      <button class="btn btn-primario">Consultar</button>
+    </form>
+    <section id="saida" aria-live="polite"></section>
+  </main>
+  <script type="module" src="/js/marca.js"></script>
+  <script type="module" src="/js/validar.js"></script>
+</body>
+</html>

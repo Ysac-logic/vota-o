@@ -1,0 +1,10 @@
+.publico { min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; background: radial-gradient(120% 90% at 50% 0%, #fff, var(--azul-100)); }
+.publico main { width: min(520px, 100%); display: grid; justify-items: center; gap: 12px; text-align: center; }
+.publico main > img { width: 130px; height: 130px; object-fit: contain; }
+.publico nav, .publico form { width: 100%; display: grid; gap: 12px; margin-top: 12px; text-align: left; }
+#saida { width: 100%; }
+#saida .cartao { text-align: left; }
+#saida dl { margin: 12px 0 0; }
+#saida dl div { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; border-bottom: 1px solid var(--linha); }
+#saida dt { color: var(--texto-2); }
+#saida dd { margin: 0; text-align: right; font-weight: 700; overflow-wrap: anywhere; min-width: 0; }

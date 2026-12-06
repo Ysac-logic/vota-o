@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B2559">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Urna eletrônica · IML</title>
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/urna.css">
+</head>
+<body class="urna">
+  <div id="conexao" class="conexao" role="alert" hidden>Sem conexão com o servidor. Tentando reconectar…</div>
+  <div id="alerta" class="alerta" role="alert" hidden></div>
+  <div id="tela"></div>
+  <div id="camada"></div>
+  <div class="girar" role="alertdialog" aria-labelledby="girar-texto">
+    <img src="/imagens/marca.svg" alt="Igreja Metodista Livre" id="girar-marca">
+    <div class="aparelho" aria-hidden="true"></div>
+    <p id="girar-texto">Gire seu celular para continuar a votação</p>
+  </div>
+  <noscript>Ative o JavaScript para usar a urna.</noscript>
+  <script type="module" src="/js/marca.js"></script>
+  <script type="module" src="/js/urna.js"></script>
+</body>
+</html>
