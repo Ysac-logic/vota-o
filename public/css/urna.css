@@ -54,38 +54,36 @@ input.visor { text-align: center; font-size: clamp(1.6rem, 9dvh, 12rem) !importa
 .trilho span { display: block; height: 100%; background: var(--azul-600); transition: width 0.5s var(--mola); }
 
 #area { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--vao); }
-.grade { flex: 1; min-height: 0; container-type: size; display: flex; justify-content: center; align-items: center; gap: var(--vao); animation: surgir 0.35s var(--mola); }
+/* Tamanho do cartão (--cw, --ch) calculado em urna.js para caber todos os candidatos na área. */
+.grade { flex: 1; min-height: 0; container-type: size; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: var(--vao); padding: 6px; animation: surgir 0.35s var(--mola); }
+.grade.rolagem { align-content: flex-start; overflow-y: auto; overscroll-behavior: contain; }
 .cartao-voto {
-  --largura: calc((100cqw - 3 * var(--vao) - 12px) / 4);
-  position: relative; width: var(--largura); height: min(calc(100cqh - 10px), calc(var(--largura) * 1.6));
+  position: relative; flex: none; width: var(--cw, 22%); height: var(--ch, 40%);
   display: grid; grid-template-rows: minmax(0, 1fr) auto; padding: 0; overflow: hidden; cursor: pointer;
   background: #fff; border: 3px solid var(--linha); border-radius: clamp(10px, 2.2dvh, 60px); box-shadow: var(--sombra);
   transition: transform 0.2s var(--mola), border-color 0.2s, box-shadow 0.2s;
 }
 .cartao-voto img { width: 100%; height: 100%; min-height: 0; object-fit: cover; object-position: 50% 25%; background: var(--azul-100); }
-.cartao-voto .nome { display: grid; place-items: center; min-height: 2.9em; padding: 0.3em 0.4em; font-weight: 700; line-height: 1.15; font-size: clamp(0.78rem, min(3.4dvh, 1.8vw), 5.6rem); overflow-wrap: anywhere; }
-.cartao-voto .marcado { position: absolute; top: 5%; right: 5%; display: grid; place-items: center; width: clamp(28px, 7dvh, 180px); aspect-ratio: 1; border-radius: 50%; background: var(--verde); color: #fff; transform: scale(0); transition: transform 0.25s var(--mola); }
+.cartao-voto .nome { display: grid; place-items: center; min-height: 2.5em; padding: 0.25em 0.4em; font-weight: 700; line-height: 1.15; font-size: clamp(0.72rem, calc(var(--cw, 220px) * 0.075), 5.6rem); overflow-wrap: anywhere; }
+.cartao-voto .marcado { position: absolute; top: 5%; right: 5%; display: grid; place-items: center; width: clamp(20px, calc(var(--cw, 140px) * 0.2), 180px); aspect-ratio: 1; border-radius: 50%; background: var(--verde); color: #fff; transform: scale(0); transition: transform 0.25s var(--mola); }
 .marcado .icone { width: 65%; height: 65%; stroke-width: 3.5; }
 .cartao-voto:active { transform: scale(0.97); }
 .cartao-voto[aria-pressed='true'] { border-color: var(--verde); box-shadow: 0 0 0 clamp(2px, 0.5dvh, 16px) var(--verde); transform: translateY(-3px); }
 .cartao-voto[aria-pressed='true'] .marcado { transform: scale(1); }
 .cartao-voto[aria-pressed='true'] .nome { background: var(--verde); color: #fff; }
-.nenhum { color: var(--texto-2); }
 
-.filtro { display: flex; align-items: center; gap: var(--vao); }
-.filtro strong { font-size: clamp(0.85rem, 3dvh, 4rem); white-space: nowrap; }
-.busca { flex: 1; display: flex; align-items: center; gap: 8px; }
-.busca input { min-height: clamp(44px, 8vmin, 180px) !important; font-size: clamp(1rem, 2.8dvh, 3.6rem); }
-.paginas { display: flex; align-items: center; gap: var(--vao); font-weight: 700; font-size: clamp(0.8rem, 2.6dvh, 3.2rem); white-space: nowrap; }
 
-.voto-pe { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: calc(var(--vao) * 1.5); }
-.urna .btn-outros { min-height: clamp(52px, 14dvh, 340px); max-width: 28vw; border: 2px solid var(--azul-700); color: var(--azul-700); }
+.voto-pe { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: calc(var(--vao) * 1.5); }
 .escolhido { display: flex; align-items: center; justify-content: center; gap: var(--vao); min-width: 0; font-size: clamp(0.75rem, min(2.8dvh, 1.7vw), 3.8rem); }
 .escolhido img { height: clamp(42px, 12dvh, 300px); aspect-ratio: 4 / 5; object-fit: cover; border-radius: 8px; border: 2px solid var(--verde); }
 .escolhido div { min-width: 0; line-height: 1.2; }
 .escolhido span { display: block; color: var(--texto-2); }
 .escolhido strong { display: block; font-size: 1.15em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .escolhido .pendente { color: var(--texto-2); font-weight: 400; }
+.escolhido.multi img { display: none; }
+.escolhido.multi div { flex: 1; text-align: left; }
+.escolhido.multi strong { -webkit-line-clamp: 3; font-size: 1em; }
+.duplo { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.6dvh 2vmin; }
 
 .segurar {
   --p: 0; position: relative; overflow: hidden; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.2em;

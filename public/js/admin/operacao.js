@@ -3,11 +3,6 @@ import { estado, pode, votacaoAtual, fechada, chamar, aviso, confirmar, informar
 
 const recarregar = () => estado.atualizar();
 
-function mostrarPareamento(codigo) {
-  informar('Parear urna', html`<p>No tablet ou computador que será a urna, abra <strong>${location.origin}/urna</strong> e digite:</p>
-    <p class="codigo-grande">${codigo}</p><p class="suave">Válido por 15 minutos e para um único aparelho.</p>`);
-}
-
 async function abaSessoes(v) {
   const sessoes = await chamar(`/admin/votacoes/${v.id}/sessoes`);
   return html`
@@ -48,11 +43,12 @@ async function abaParticipantes(v) {
 async function abaUrnas() {
   const urnas = await chamar('/admin/urnas');
   const gerir = pode('urnas.gerir');
-  return html`<div class="barra-acoes">${gerir && botao('novaurna', 'Nova urna', { nome: 'mais', classe: 'btn-primario' })}<a class="btn" href="/urna" target="_blank" rel="noopener">Abrir tela da urna</a></div>
+  return html`<div class="barra-acoes"><a class="btn" href="/urna" target="_blank" rel="noopener">Abrir tela da urna</a></div>
+    <p class="suave">Qualquer celular, tablet ou computador vira urna ao abrir <strong>${location.origin}/urna</strong>. Não é preciso parear nem digitar código.</p>
     ${urnas.length ? html`<div class="lista">${urnas.map((u) => html`<article class="cartao item">
-      <div><h3>${u.nome}</h3><p>${selo(u.online ? ['Conectada', 'verde'] : u.pareada ? ['Sem sinal', 'ambar'] : ['Não pareada', 'cinza'])} ${u.sessao && html`Sessão ${u.sessao.codigo}`}</p></div>
-      ${gerir && html`<div class="grupo">${botao('parear', 'Novo pareamento', { id: u.id, classe: 'btn-pequeno' })}${botao('desativar', 'Desativar', { id: u.id, classe: 'btn-pequeno' })}</div>`}
-    </article>`)}</div>` : vazio('Nenhuma urna', 'Cadastre cada tablet ou computador que será utilizado para votar.')}`;
+      <div><h3>${u.nome}</h3><p>${selo(u.online ? ['Conectado', 'verde'] : ['Sem sinal', 'ambar'])} ${u.ip ?? ''} ${u.sessao ? html`· Sessão ${u.sessao.codigo}` : ''}</p></div>
+      ${gerir && html`<div class="grupo">${botao('desativar', 'Remover', { id: u.id, classe: 'btn-pequeno' })}</div>`}
+    </article>`)}</div>` : vazio('Nenhum aparelho conectado', 'Os aparelhos aparecem aqui assim que abrirem o endereço da urna.')}`;
 }
 
 const sim = (titulo, texto, botaoTexto) => confirmar({ titulo, corpo: html`<p>${texto}</p>`, botao: botaoTexto, classe: 'btn-perigo' });
@@ -80,7 +76,7 @@ export const sessoes = {
       aviso('Sessão cancelada.');
     },
     async transferir({ id }) {
-      const livres = (await chamar('/admin/urnas')).filter((u) => u.pareada && !u.sessao);
+      const livres = (await chamar('/admin/urnas')).filter((u) => u.online && !u.sessao);
       if (!livres.length) return aviso('Não há urna livre para transferência.', 'erro');
       formulario({
         titulo: 'Transferir sessão', botao: 'Transferir',
@@ -109,19 +105,8 @@ export const sessoes = {
         await chamar(`/admin/votacoes/${estado.votacaoId}/anonimizar`, {});
       }
     },
-    novaurna() {
-      formulario({
-        titulo: 'Nova urna', botao: 'Criar',
-        campos: [{ nome: 'nome', rotulo: 'Identificação (ex.: Urna 1 - Tablet)', obrigatorio: true, total: true }],
-        aoEnviar: async (d) => { const u = await chamar('/admin/urnas', d); recarregar(); setTimeout(() => mostrarPareamento(u.codigo)); }
-      });
-    },
-    async parear({ id }) {
-      if (!(await sim('Novo pareamento', 'O aparelho pareado atualmente será desconectado.', 'Gerar código'))) return;
-      mostrarPareamento((await chamar(`/admin/urnas/${id}/parear`, {})).codigo);
-    },
     async desativar({ id }) {
-      if (await sim('Desativar urna', 'O aparelho deixará de funcionar como urna.', 'Desativar')) await chamar(`/admin/urnas/${id}`, undefined, 'DELETE');
+      if (await sim('Remover aparelho', 'Ele sairá desta lista e será registrado de novo se abrir a urna outra vez.', 'Remover')) await chamar(`/admin/urnas/${id}`, undefined, 'DELETE');
     }
   }
 };

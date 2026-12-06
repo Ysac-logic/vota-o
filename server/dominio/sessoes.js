@@ -1,11 +1,12 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
-import { cifrar, decifrar, exigir, hmac, inteiro, novoToken, sha256, texto } from '../seguranca.js';
+import { cifrar, decifrar, exigir, hmac, inteiro } from '../seguranca.js';
 import { candidatosDe, categoriasDe, participante, votacao, votacaoAtiva } from './cadastro.js';
 
 const ABERTA = ['autorizada', 'andamento', 'interrompida'];
+const SEM_SINAL = 25000;
+const ID_APARELHO = /^[0-9a-f-]{36}$/;
 const novoCodigo = () => String(randomInt(0, 1e6)).padStart(6, '0');
 const hashCodigo = (ctx, votacaoId, codigo) => hmac(ctx.chave, `codigo|${votacaoId}|${codigo}`);
-const hashPareamento = (ctx, codigo) => hmac(ctx.chave, `urna|${codigo}`);
 const avisar = (ctx) => ctx.canal.emitir('sessoes', ['admin', 'urna']);
 
 function emAndamento(ctx) {
@@ -24,43 +25,35 @@ function urna(ctx, id) {
 const sessaoDaUrna = (ctx, urnaId) =>
   ctx.db.um("SELECT * FROM sessoes WHERE urna_id=? AND status IN ('autorizada','andamento','interrompida')", urnaId) ?? null;
 
-export function criarUrna(ctx, nome) {
-  const n = texto(nome, 'Nome da urna', { max: 40 });
-  const existente = ctx.db.um('SELECT * FROM urnas WHERE nome=?', n);
-  exigir(!existente?.ativa, 'Já existe uma urna com este nome.', 409);
-  const id = existente ? existente.id : Number(ctx.db.exec('INSERT INTO urnas (nome) VALUES (?)', n).lastInsertRowid);
-  return { id, ...gerarPareamento(ctx, id) };
-}
+const online = (u) => Date.now() - (u.ultimo_contato ?? 0) < SEM_SINAL;
 
-export function gerarPareamento(ctx, id) {
-  exigir(ctx.db.um('SELECT 1 FROM urnas WHERE id=?', id), 'Urna não encontrada.', 404);
-  const codigo = novoCodigo();
-  ctx.db.exec('UPDATE urnas SET ativa=1, token_hash=NULL, pareamento_hash=?, pareamento_expira=? WHERE id=?',
-    hashPareamento(ctx, codigo), Date.now() + 15 * 60000, id);
+// Qualquer aparelho vira urna: o id fica em cookie e o IP é o reserva para retomar a sessão se o cookie se perder.
+export function identificarAparelho(ctx, id, ip) {
+  const agora = Date.now();
+  let u = ID_APARELHO.test(id ?? '') ? ctx.db.um('SELECT * FROM urnas WHERE aparelho=? AND ativa=1', id) : null;
+  if (!u) {
+    const livres = ctx.db.todos('SELECT * FROM urnas WHERE ip=? AND ativa=1 AND aparelho IS NOT NULL', ip).filter((x) => !online(x));
+    const comSessao = livres.filter((x) => sessaoDaUrna(ctx, x.id));
+    u = (comSessao.length === 1 ? comSessao : livres.length === 1 ? livres : [])[0] ?? null;
+  }
+  if (u) {
+    if (u.ip !== ip) ctx.db.exec('UPDATE urnas SET ip=? WHERE id=?', ip, u.id);
+    return { ...u, ip };
+  }
+  ctx.limitar(`registro|${ip}`, 20);
+  const aparelho = randomUUID();
+  const { lastInsertRowid } = ctx.db.exec(
+    "INSERT INTO urnas (nome,aparelho,ip,ultimo_contato) VALUES ('Aparelho '||(SELECT COALESCE(MAX(id),0)+1 FROM urnas),?,?,?)",
+    aparelho, ip, agora);
   avisar(ctx);
-  return { codigo };
+  return ctx.db.um('SELECT * FROM urnas WHERE id=?', lastInsertRowid);
 }
-
-export function parear(ctx, codigo) {
-  const u = ctx.db.um('SELECT * FROM urnas WHERE pareamento_hash=? AND pareamento_expira>? AND ativa=1',
-    hashPareamento(ctx, String(codigo ?? '')), Date.now());
-  exigir(u, 'Código de pareamento inválido ou expirado.', 400);
-  const token = novoToken();
-  ctx.db.exec('UPDATE urnas SET token_hash=?, pareamento_hash=NULL, pareamento_expira=NULL, ultimo_contato=? WHERE id=?',
-    sha256(token), Date.now(), u.id);
-  avisar(ctx);
-  return { token, urna: u };
-}
-
-export const urnaPorToken = (ctx, token) =>
-  token ? ctx.db.um('SELECT * FROM urnas WHERE token_hash=? AND ativa=1', sha256(token)) ?? null : null;
 
 export function listarUrnas(ctx) {
   return ctx.db.todos('SELECT * FROM urnas WHERE ativa=1 ORDER BY nome').map((u) => {
     const s = sessaoDaUrna(ctx, u.id);
     return {
-      id: u.id, nome: u.nome, pareada: Boolean(u.token_hash),
-      online: Boolean(u.token_hash) && Date.now() - (u.ultimo_contato ?? 0) < 25000,
+      id: u.id, nome: u.nome, ip: u.ip, online: online(u),
       sessao: s ? { id: s.id, codigo: s.codigo, status: s.status } : null
     };
   });
@@ -68,8 +61,8 @@ export function listarUrnas(ctx) {
 
 export function desativarUrna(ctx, id) {
   urna(ctx, id);
-  exigir(!sessaoDaUrna(ctx, id), 'Cancele ou transfira a sessão aberta antes de desativar a urna.', 409);
-  ctx.db.exec('UPDATE urnas SET ativa=0, token_hash=NULL, pareamento_hash=NULL WHERE id=?', id);
+  exigir(!sessaoDaUrna(ctx, id), 'Cancele ou transfira a sessão aberta antes de remover o aparelho.', 409);
+  ctx.db.exec('UPDATE urnas SET ativa=0, aparelho=NULL, token_hash=NULL WHERE id=?', id);
   avisar(ctx);
 }
 
@@ -139,7 +132,6 @@ function novaSessao(ctx, v, urnaId, status) {
 export function autorizarNaUrna(ctx, { urna_id, participante_id }) {
   const v = emAndamento(ctx);
   const u = urna(ctx, urna_id);
-  exigir(u.token_hash, 'Pareie a urna antes de autorizar sessões.', 409);
   const s = ctx.db.tx(() => {
     exigir(!sessaoDaUrna(ctx, u.id), 'Esta urna já tem uma sessão aberta.', 409);
     const p = liberarParticipante(ctx, v, participante_id || null);
@@ -185,6 +177,21 @@ export function iniciarSessao(ctx, u) {
   return criada;
 }
 
+// Recomeça a sessão aberta deste aparelho: descarta as escolhas ainda não contabilizadas.
+export function reiniciarSessao(ctx, u) {
+  const v = emAndamento(ctx);
+  const s = sessaoDaUrna(ctx, u.id);
+  exigir(s, 'Não há sessão aberta neste aparelho.', 409);
+  exigir(s.votacao_id === v.id, 'Sessão de outra votação.', 409);
+  const agora = Date.now();
+  ctx.db.tx(() => {
+    ctx.db.exec('DELETE FROM escolhas_temporarias WHERE sessao_id=?', s.id);
+    ctx.db.exec("UPDATE sessoes SET status='andamento', feitas=0, iniciada_em=?, ultimo_voto_em=NULL, ultimo_contato=? WHERE id=?",
+      agora, agora, s.id);
+  });
+  avisar(ctx);
+}
+
 export function estadoUrna(ctx, u) {
   const v = votacaoAtiva(ctx.db)
     ?? ctx.db.um("SELECT * FROM votacoes WHERE status IN ('aguardando','encerrada') ORDER BY (status='aguardando') DESC, COALESCE(encerrada_em,criada_em) DESC LIMIT 1")
@@ -199,7 +206,7 @@ export function estadoUrna(ctx, u) {
       id: s.id, codigo: s.codigo, status: s.status, feitas: s.feitas, total: cats.length,
       // Somente a categoria atual é enviada à urna.
       categoria: atual ? {
-        id: atual.id, nome: atual.nome, indice: s.feitas,
+        id: atual.id, nome: atual.nome, indice: s.feitas, max: atual.max_escolhas,
         candidatos: candidatosDe(ctx.db, atual.id).filter((x) => x.ativo)
           .map((x) => ({ id: x.id, nome: x.nome, nome_exibicao: x.nome_exibicao, foto_id: x.foto_id, principal: x.principal }))
       } : null
@@ -217,7 +224,8 @@ function concluir(ctx, s, categorias) {
   const temporarias = ctx.db.todos('SELECT categoria_id, cifra FROM escolhas_temporarias WHERE sessao_id=?', s.id);
   exigir(temporarias.length === categorias.length, 'A sessão está incompleta.', 409);
   const embaralhadas = temporarias
-    .map((t) => [randomBytes(16), t.categoria_id, Number(decifrar(ctx.chave, t.cifra, `${s.id}|${t.categoria_id}`))])
+    .flatMap((t) => decifrar(ctx.chave, t.cifra, `${s.id}|${t.categoria_id}`).split(',')
+      .map((candidato) => [randomBytes(16), t.categoria_id, Number(candidato)]))
     .sort((a, b) => Buffer.compare(a[0], b[0]));
   for (const [id, categoriaId, candidatoId] of embaralhadas) {
     exigir(ctx.db.um('SELECT 1 FROM candidatos WHERE id=? AND categoria_id=? AND ativo=1', candidatoId, categoriaId), 'Escolha inválida.', 409);
@@ -230,7 +238,8 @@ function concluir(ctx, s, categorias) {
     categorias.length, agora, agora, agora, s.id);
 }
 
-export function votar(ctx, u, { sessao, categoria, candidato }) {
+export function votar(ctx, u, { sessao, categoria, candidato, candidatos }) {
+  const escolhidos = [...new Set(Array.isArray(candidatos) ? candidatos : [candidato])].sort((a, b) => a - b);
   const resposta = ctx.db.tx(() => {
     const s = ctx.db.um('SELECT * FROM sessoes WHERE id=?', String(sessao ?? ''));
     exigir(s && s.urna_id === u.id, 'Sessão não encontrada nesta urna.', 404);
@@ -245,16 +254,18 @@ export function votar(ctx, u, { sessao, categoria, candidato }) {
     const contexto = `${s.id}|${categoria}`;
     const anterior = ctx.db.um('SELECT cifra FROM escolhas_temporarias WHERE sessao_id=? AND categoria_id=?', s.id, categoria);
     if (anterior) {
-      exigir(Number(decifrar(ctx.chave, anterior.cifra, contexto)) === candidato, 'O voto desta categoria já foi confirmado e não pode ser alterado.', 409);
+      exigir(decifrar(ctx.chave, anterior.cifra, contexto) === escolhidos.join(','), 'O voto desta categoria já foi confirmado e não pode ser alterado.', 409);
       return { concluida: false, repetido: true };
     }
     exigir(indice === s.feitas, 'Não é permitido pular categorias.', 409);
-    exigir(Number.isInteger(candidato) && ctx.db.um('SELECT 1 FROM candidatos WHERE id=? AND categoria_id=? AND ativo=1', candidato, categoria),
+    const max = categorias[indice].max_escolhas;
+    exigir(escolhidos.length >= 1 && escolhidos.length <= max, max > 1 ? `Escolha de 1 a ${max} candidatos.` : 'Escolha um candidato.');
+    exigir(escolhidos.every((c) => Number.isInteger(c) && ctx.db.um('SELECT 1 FROM candidatos WHERE id=? AND categoria_id=? AND ativo=1', c, categoria)),
       'Candidato inválido para esta categoria.');
     const agora = Date.now();
     exigir(agora - (s.ultimo_voto_em ?? s.iniciada_em) >= ctx.config.intervaloMinimoMs, 'Confirmação rápida demais. Segure o botão por 2 segundos.', 429);
 
-    ctx.db.exec('INSERT INTO escolhas_temporarias VALUES (?,?,?)', s.id, categoria, cifrar(ctx.chave, String(candidato), contexto));
+    ctx.db.exec('INSERT INTO escolhas_temporarias VALUES (?,?,?)', s.id, categoria, cifrar(ctx.chave, escolhidos.join(','), contexto));
     if (indice + 1 === categorias.length) {
       concluir(ctx, s, categorias);
       return { concluida: true };
@@ -303,7 +314,6 @@ export function cancelarSessao(ctx, id) {
 
 export function transferirSessao(ctx, id, urnaId) {
   const destino = urna(ctx, urnaId);
-  exigir(destino.token_hash, 'A urna de destino não está pareada.', 409);
   const s = ctx.db.tx(() => {
     const aberta = sessaoAberta(ctx, id);
     exigir(!sessaoDaUrna(ctx, destino.id), 'A urna de destino já tem uma sessão aberta.', 409);

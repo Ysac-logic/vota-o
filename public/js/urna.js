@@ -5,16 +5,13 @@ import { segurar } from './segurar.js';
 const tela = document.querySelector('#tela');
 const camada = document.querySelector('#camada');
 const faixa = document.querySelector('#conexao');
-const POR_PAGINA = 4;
 
 let dados = null;
 let modo = 'carregando';
 let assinatura = '';
-let escolha = null;
-let outros = false;
-let busca = '';
-let pagina = 0;
-let codigo = '';
+let escolhas = [];
+let retomada = false;
+let pedirReinicio = false;
 let erro = '';
 let travado = false;
 let botaoSegurar = null;
@@ -31,12 +28,12 @@ function aplicar(novo) {
   dados = novo;
   const s = novo.sessao;
   if (s?.id !== anterior?.id || s?.categoria?.id !== anterior?.categoria?.id) {
-    escolha = null;
-    outros = false;
-    busca = '';
-    pagina = 0;
+    escolhas = [];
   }
-  modo = s?.categoria ? 'voto' : 'inicio';
+  // Sessão já com votos confirmados ao abrir a página: o eleitor escolhe continuar ou reiniciar.
+  if (!s) retomada = false;
+  else if (s.feitas === 0) retomada = true;
+  modo = !s?.categoria ? 'inicio' : retomada ? 'voto' : 'retomar';
   desenhar();
 }
 
@@ -46,12 +43,8 @@ async function carregar() {
     const novo = await chamar('estado');
     conexao(true);
     if (!travado) aplicar(novo);
-  } catch (e) {
-    if (e.status === 401) {
-      modo = 'parear';
-      dados = null;
-      desenhar();
-    } else conexao(false);
+  } catch {
+    conexao(false);
   }
 }
 
@@ -61,8 +54,9 @@ function desenhar(forcar = false) {
   assinatura = nova;
   botaoSegurar?.destruir();
   botaoSegurar = null;
-  tela.className = `modo-${modo}`;
-  ({ inicio: telaInicio, parear: telaCodigo, voto: telaVoto })[modo]?.();
+  observador?.disconnect();
+  tela.className = `modo-${modo === 'retomar' ? 'inicio' : modo}`;
+  ({ inicio: telaInicio, retomar: telaRetomar, voto: telaVoto })[modo]?.();
 }
 
 const SITUACAO = {
@@ -86,67 +80,27 @@ function telaInicio() {
     <footer class="pe"><span>${dados.urna.nome}</span><button class="btn btn-fantasma" data-acao="telacheia">${icone('tela')} Tela cheia</button></footer>`);
 }
 
-function telaCodigo() {
+function telaRetomar() {
+  const s = dados.sessao;
   pintar(tela, html`
-    <div class="codigo">
-      <div class="codigo-texto">
-        <img class="marca" src="${logoDe(dados?.logo_id)}" alt="">
-        <h1>Parear esta urna</h1>
-        <p>Informe o código gerado no painel administrativo, em Controle de sessões › Urnas.</p>
-        <label class="sr-only" for="campo-codigo">Código de 6 números</label>
-        <input id="campo-codigo" class="visor" inputmode="none" autocomplete="off" value="${codigo}" placeholder="••••••">
-        <p class="erro" role="alert">${erro}</p>
+    <div class="centro">
+      <img class="marca" src="${logoDe(dados.logo_id)}" alt="Logo da Igreja Metodista Livre">
+      <p class="igreja">${dados.votacao?.igreja ?? 'Igreja Metodista Livre'}</p>
+      <h1>Votação em andamento</h1>
+      <p class="situacao situacao-azul" role="status"><span></span>Parou na categoria ${s.categoria.indice + 1} de ${s.total}: ${s.categoria.nome}</p>
+      <div class="duplo">
+        <button class="btn btn-primario btn-urna" data-acao="continuar">CONTINUAR DE ONDE PAROU</button>
+        <button class="btn btn-urna ${pedirReinicio ? 'btn-perigo' : ''}" data-acao="reiniciar">${pedirReinicio ? 'TOQUE DE NOVO PARA REINICIAR' : 'REINICIAR DO COMEÇO'}</button>
       </div>
-      <div class="teclado" aria-label="Teclado numérico">
-        ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => html`<button class="tecla" data-tecla="${n}">${n}</button>`)}
-        <button class="tecla tecla-apagar" data-tecla="apagar">Apagar</button>
-        <button class="tecla" data-tecla="0">0</button>
-        <button class="tecla tecla-ok" data-acao="enviar" ${codigo.length === 6 ? '' : 'disabled'}>Parear</button>
-      </div>
-    </div>`);
-  const campo = tela.querySelector('#campo-codigo');
-  campo.addEventListener('input', () => definirCodigo(lerCodigo(campo.value)));
-  if (matchMedia('(pointer: fine)').matches) campo.focus();
+      <p class="erro" role="alert">${erro}</p>
+    </div>
+    <footer class="pe"><span>${dados.urna.nome}</span></footer>`);
 }
 
-const lerCodigo = (texto) => texto.replace(/\D/g, '').slice(0, 6);
-
-function definirCodigo(valor) {
-  codigo = valor;
-  erro = '';
-  const campo = tela.querySelector('#campo-codigo');
-  if (!campo) return;
-  campo.value = codigo;
-  tela.querySelector('.tecla-ok').disabled = codigo.length !== 6;
-  tela.querySelector('.erro').textContent = '';
-}
-
-async function enviarCodigo() {
-  if (codigo.length !== 6 || travado) return;
-  travado = true;
-  try {
-    await chamar('parear', { codigo });
-    codigo = '';
-    travado = false;
-    iniciarEventos();
-    return carregar();
-  } catch (e) {
-    travado = false;
-    erro = e.message;
-    codigo = '';
-    desenhar(true);
-  }
-}
-
-function visiveis() {
-  const todos = dados.sessao.categoria.candidatos;
-  const marcados = todos.filter((c) => c.principal).slice(0, POR_PAGINA);
-  const principais = marcados.length ? marcados : todos.slice(0, POR_PAGINA);
-  return { todos, principais, demais: todos.filter((c) => !principais.includes(c)) };
-}
+const visiveis = () => ({ todos: dados.sessao.categoria.candidatos });
 
 const cartao = (c) => html`
-  <button class="cartao-voto" data-candidato="${c.id}" aria-pressed="${escolha === c.id}">
+  <button class="cartao-voto" data-candidato="${c.id}" aria-pressed="${escolhas.includes(c.id)}">
     <img src="${fotoDe(c.foto_id)}" alt="" draggable="false">
     <span class="nome">${c.nome_exibicao}</span>
     <span class="marcado">${icone('check')}</span>
@@ -163,7 +117,7 @@ function telaVoto() {
       <div class="voto-titulo">
         <p class="sobre">CATEGORIA ${String(c.indice + 1).padStart(2, '0')} DE ${String(s.total).padStart(2, '0')}</p>
         <h1 tabindex="-1">${c.nome}</h1>
-        <p class="instrucao">Selecione o candidato de sua preferência.</p>
+        <p class="instrucao">${c.max > 1 ? `Selecione até ${c.max} candidatos de sua preferência.` : 'Selecione o candidato de sua preferência.'}</p>
       </div>
       <div class="andamento">
         <p>Categoria ${c.indice + 1} de ${s.total} — ${feito.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% concluído</p>
@@ -173,7 +127,6 @@ function telaVoto() {
     </header>
     <main id="area"></main>
     <footer class="voto-pe">
-      <div id="lateral"></div>
       <div class="escolhido" aria-live="polite" id="escolhido"></div>
       <button class="segurar" id="confirmar" disabled>
         <span class="segurar-titulo">${icone('check')} CONFIRMAR VOTO</span>
@@ -185,66 +138,78 @@ function telaVoto() {
   desenharEscolha();
 }
 
-function desenharArea() {
-  const { principais, demais } = visiveis();
-  const area = tela.querySelector('#area');
-  pintar(tela.querySelector('#lateral'), demais.length > 0 && !outros
-    ? html`<button class="btn btn-outros" data-acao="outros">${icone('pessoas')} OUTROS CANDIDATOS (${demais.length})</button>`
-    : outros && html`<button class="btn btn-outros" data-acao="principais">${icone('esquerda')} Seleção principal</button>`);
-  if (!outros) {
-    area.className = '';
-    pintar(area, html`<div class="grade">${principais.map(cartao)}</div>`);
-    return;
+// Todos os candidatos ficam na mesma tela: o cartão encolhe na proporção da área disponível.
+const RAZAO_MAX = 1.6; // altura / largura do cartão
+const RAZAO_MIN = 0.8;
+const LARGURA_MIN = 64; // abaixo disso (largura ou altura) a grade rola em vez de espremer
+const ALTURA_MIN = 76;
+const FOLGA = 12; // espaço para a moldura e a elevação do cartão marcado
+let observador = null;
+
+function ajustarGrade() {
+  const grade = tela.querySelector('.grade');
+  const n = grade?.children.length;
+  if (!n) return;
+  const vao = parseFloat(getComputedStyle(grade).columnGap) || 0;
+  const largura = grade.clientWidth - FOLGA;
+  const altura = grade.clientHeight - FOLGA;
+  let melhor = null;
+  for (let col = 1; col <= n; col++) {
+    const lin = Math.ceil(n / col);
+    let w = (largura - (col - 1) * vao) / col;
+    let h = (altura - (lin - 1) * vao) / lin;
+    if (h > w * RAZAO_MAX) h = w * RAZAO_MAX;
+    else if (h < w * RAZAO_MIN) w = h / RAZAO_MIN;
+    if (!melhor || w * h > melhor.w * melhor.h) melhor = { w, h };
   }
-  area.className = 'area-outros';
-  pintar(area, html`
-    <div class="filtro">
-      <strong>Outros candidatos</strong>
-      <label class="busca">${icone('busca')}<span class="sr-only">Buscar por nome</span><input id="busca" type="search" placeholder="Buscar por nome" value="${busca}" autocomplete="off"></label>
-      <div class="paginas">
-        <button class="btn" data-acao="anterior" aria-label="Página anterior">${icone('esquerda')}</button>
-        <span id="numero-pagina" aria-live="polite"></span>
-        <button class="btn" data-acao="proxima" aria-label="Próxima página">${icone('direita')}</button>
-      </div>
-    </div>
-    <div class="grade" id="grade-outros"></div>`);
-  area.querySelector('#busca').addEventListener('input', (e) => {
-    busca = e.target.value;
-    pagina = 0;
-    desenharOutros();
-  });
-  desenharOutros();
+  const rola = melhor.w < LARGURA_MIN || melhor.h < ALTURA_MIN;
+  if (rola) {
+    const col = Math.max(1, Math.floor((largura + vao) / (LARGURA_MIN + vao)));
+    const w = (largura - (col - 1) * vao) / col;
+    melhor = { w, h: w * 1.3 };
+  }
+  grade.classList.toggle('rolagem', rola);
+  grade.style.setProperty('--cw', `${Math.floor(melhor.w)}px`);
+  grade.style.setProperty('--ch', `${Math.floor(melhor.h)}px`);
 }
 
-const semAcento = (t) => t.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+function desenharArea() {
+  pintar(tela.querySelector('#area'), html`<div class="grade">${visiveis().todos.map(cartao)}</div>`);
+  ajustarGrade();
+  observador?.disconnect();
+  observador = new ResizeObserver(ajustarGrade);
+  observador.observe(tela.querySelector('.grade'));
+}
 
-function desenharOutros() {
-  const lista = visiveis().demais.filter((c) => semAcento(`${c.nome} ${c.nome_exibicao}`).includes(semAcento(busca.trim())));
-  const total = Math.max(1, Math.ceil(lista.length / POR_PAGINA));
-  pagina = Math.min(Math.max(0, pagina), total - 1);
-  pintar(tela.querySelector('#grade-outros'), lista.length
-    ? lista.slice(pagina * POR_PAGINA, (pagina + 1) * POR_PAGINA).map(cartao)
-    : html`<p class="nenhum">Nenhum candidato encontrado.</p>`);
-  tela.querySelector('#numero-pagina').textContent = `${pagina + 1} de ${total}`;
-  tela.querySelector('[data-acao=anterior]').disabled = pagina === 0;
-  tela.querySelector('[data-acao=proxima]').disabled = pagina >= total - 1;
+function alternar(id) {
+  const max = dados.sessao.categoria.max;
+  if (max === 1) escolhas = [id];
+  else if (escolhas.includes(id)) escolhas = escolhas.filter((x) => x !== id);
+  else if (escolhas.length < max) escolhas = [...escolhas, id];
+  else alerta(`Você já escolheu ${max} candidatos. Toque em um deles para desmarcar.`);
 }
 
 function desenharEscolha() {
-  const c = visiveis().todos.find((x) => x.id === escolha);
-  pintar(tela.querySelector('#escolhido'), c
-    ? html`<img src="${fotoDe(c.foto_id)}" alt=""><div><span>Selecionado</span><strong>${c.nome_exibicao}</strong></div>`
-    : html`<div><strong class="pendente">Toque em um candidato</strong></div>`);
-  tela.querySelectorAll('[data-candidato]').forEach((b) => b.setAttribute('aria-pressed', Number(b.dataset.candidato) === escolha));
-  tela.querySelector('#confirmar').disabled = !c;
+  const max = dados.sessao.categoria.max;
+  const { todos } = visiveis();
+  const marcados = escolhas.map((id) => todos.find((x) => x.id === id)).filter(Boolean);
+  const alvo = tela.querySelector('#escolhido');
+  alvo.classList.toggle('multi', max > 1);
+  pintar(alvo, !marcados.length
+    ? html`<div><strong class="pendente">${max > 1 ? `Toque em até ${max} candidatos` : 'Toque em um candidato'}</strong></div>`
+    : max === 1
+      ? html`<img src="${fotoDe(marcados[0].foto_id)}" alt=""><div><span>Selecionado</span><strong>${marcados[0].nome_exibicao}</strong></div>`
+      : html`${marcados.map((c) => html`<img src="${fotoDe(c.foto_id)}" alt="">`)}<div><span>Selecionados: ${marcados.length} de ${max}</span><strong>${marcados.map((c) => c.nome_exibicao).join(', ')}</strong></div>`);
+  tela.querySelectorAll('[data-candidato]').forEach((b) => b.setAttribute('aria-pressed', escolhas.includes(Number(b.dataset.candidato))));
+  tela.querySelector('#confirmar').disabled = !marcados.length;
 }
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function confirmarVoto() {
-  if (travado || !escolha) return;
+  if (travado || !escolhas.length) return;
   travado = true;
-  const envio = { sessao: dados.sessao.id, categoria: dados.sessao.categoria.id, candidato: escolha };
+  const envio = { sessao: dados.sessao.id, categoria: dados.sessao.categoria.id, candidatos: escolhas };
   pintar(camada, html`<div class="camada camada-envio" role="status"><span class="giro"></span><p>Registrando seu voto…</p></div>`);
   let resposta;
   while (!resposta) {
@@ -295,7 +260,8 @@ function aguardarNovaTentativa() {
 async function telaFim() {
   sons.finalizar();
   dados.sessao = null;
-  escolha = null;
+  escolhas = [];
+  retomada = false;
   pintar(tela, '');
   pintar(camada, html`<div class="camada camada-fim" role="status">
     <img class="marca" src="${logoDe(dados.logo_id)}" alt="Logo da Igreja Metodista Livre">
@@ -344,34 +310,45 @@ const ACOES = {
       desenhar(true);
     }
   },
-  enviar: enviarCodigo,
+  continuar() {
+    pedirReinicio = false;
+    erro = '';
+    retomada = true;
+    modo = 'voto';
+    desenhar();
+  },
+  async reiniciar() {
+    if (!pedirReinicio) {
+      pedirReinicio = true;
+      setTimeout(() => { if (pedirReinicio && modo === 'retomar') { pedirReinicio = false; desenhar(true); } }, 5000);
+      return desenhar(true);
+    }
+    pedirReinicio = false;
+    erro = '';
+    travado = true;
+    try {
+      const novo = await chamar('reiniciar', {});
+      travado = false;
+      retomada = true;
+      aplicar(novo);
+    } catch (e) {
+      travado = false;
+      erro = e.message;
+      desenhar(true);
+    }
+  },
   telacheia: telaCheia,
-  outros() { botaoSegurar?.cancelar(); outros = true; pagina = 0; busca = ''; desenharArea(); desenharEscolha(); },
-  principais() { botaoSegurar?.cancelar(); outros = false; desenharArea(); desenharEscolha(); },
-  anterior() { pagina--; desenharOutros(); },
-  proxima() { pagina++; desenharOutros(); }
 };
 
 tela.addEventListener('click', (e) => {
   const alvo = e.target.closest('button');
   if (!alvo || alvo.disabled || travado) return;
-  if (alvo.dataset.tecla) {
-    return definirCodigo(alvo.dataset.tecla === 'apagar' ? codigo.slice(0, -1) : (codigo + alvo.dataset.tecla).slice(0, 6));
-  }
   if (alvo.dataset.candidato) {
     botaoSegurar?.cancelar();
-    escolha = Number(alvo.dataset.candidato);
+    alternar(Number(alvo.dataset.candidato));
     return desenharEscolha();
   }
   ACOES[alvo.dataset.acao]?.();
-});
-
-document.addEventListener('keydown', (e) => {
-  if (modo !== 'parear' || travado) return;
-  if (e.key === 'Enter') return enviarCodigo();
-  if (e.target.id === 'campo-codigo') return;
-  if (/^\d$/.test(e.key)) definirCodigo((codigo + e.key).slice(0, 6));
-  if (e.key === 'Backspace') definirCodigo(codigo.slice(0, -1));
 });
 
 document.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -392,7 +369,6 @@ function iniciarEventos() {
 }
 
 async function pulsar() {
-  if (modo === 'parear') return;
   try {
     await chamar('ping', {});
     const voltou = !faixa.hidden;
@@ -409,13 +385,13 @@ addEventListener('offline', () => conexao(false));
 addEventListener('online', pulsar);
 
 await carregar();
-if (modo !== 'parear') iniciarEventos();
-if (!dados && modo !== 'parear') {
+iniciarEventos();
+if (!dados) {
   const tentar = setInterval(async () => {
     await carregar();
-    if (dados || modo === 'parear') {
+    if (dados) {
       clearInterval(tentar);
-      if (dados) iniciarEventos();
+      iniciarEventos();
     }
   }, 3000);
 }

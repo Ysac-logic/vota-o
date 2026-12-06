@@ -121,6 +121,9 @@ test('criação de votação, categorias, candidatos e fotos', async () => {
   eleicao = ok(await admin.get(`/api/admin/votacoes/${vid}`));
   assert.equal(eleicao.categorias[0].candidatos.filter((c) => c.principal).length, 4);
   ok(await admin.put(`/api/admin/candidatos/${eleicao.categorias[0].candidatos[5].id}`, { principal: true }), 400);
+  assert.deepEqual(eleicao.categorias.map((c) => c.max_escolhas), [1, 1, 1, 1, 1, 3, 1, 1]);
+  ok(await admin.put(`/api/admin/categorias/${eleicao.categorias[0].id}`, { max_escolhas: 0 }), 400);
+  ok(await admin.put(`/api/admin/categorias/${eleicao.categorias[0].id}`, { max_escolhas: 3 }));
   const extra = ok(await admin.post(`/api/admin/votacoes/${vid}/categorias`, { nome: 'Temporária' })).id;
   ok(await admin.del(`/api/admin/categorias/${extra}`));
 
@@ -129,12 +132,13 @@ test('criação de votação, categorias, candidatos e fotos', async () => {
 });
 
 test('urnas, início oficial e bloqueio das configurações', async () => {
-  for (const [nome, cli] of [['Urna A', urnaA], ['Urna B', urnaB]]) {
-    const u = ok(await admin.post('/api/admin/urnas', { nome }), 201);
-    ok(await cli.get('/api/urna/estado'), 401);
-    ok(await cli.post('/api/urna/parear', { codigo: u.codigo }));
-    if (cli === urnaA) urnaAId = u.id; else urnaBId = u.id;
-  }
+  // Sem pareamento: abrir a urna já registra o aparelho (cookie + IP).
+  for (const cli of [urnaA, urnaB]) ok(await cli.get('/api/urna/estado'));
+  const aparelhos = ok(await admin.get('/api/admin/urnas'));
+  assert.equal(aparelhos.length, 2);
+  [urnaAId, urnaBId] = aparelhos.map((u) => u.id);
+  assert.equal((await estado(urnaA)).urna.id, urnaAId);
+  assert.equal((await estado(urnaB)).urna.id, urnaBId);
   ok(await urnaA.post('/api/urna/entrar', { codigo: '000000' }), 409);
   ok(await urnaA.post('/api/urna/iniciar'), 409);
   ok(await admin.post(`/api/admin/votacoes/${vid}/acao`, { acao: 'iniciar' }));
@@ -216,6 +220,43 @@ test('duas urnas simultâneas', async () => {
   ok(await mesario.post(`/api/admin/sessoes/${ids[0]}/cancelar`), 409);
 });
 
+test('aparelho livre: voto múltiplo, retomada por IP e reinício da sessão', async () => {
+  ok(await urnaA.post('/api/urna/iniciar'));
+  const { sessao } = await estado(urnaA);
+  const c = sessao.categoria;
+  assert.equal(c.max, 3);
+  const ids = c.candidatos.map((x) => x.id);
+  const enviar = (u, candidatos) => u.post('/api/urna/voto', { sessao: sessao.id, categoria: c.id, candidatos });
+  ok(await enviar(urnaA, []), 400);
+  ok(await enviar(urnaA, ids.slice(0, 4)), 400);
+  ok(await enviar(urnaA, [ids[0], 999999]), 400);
+  ok(await enviar(urnaA, [ids[1], ids[0], ids[1]]));
+  assert.equal(ok(await enviar(urnaA, [ids[0], ids[1]])).repetido, true);
+  ok(await enviar(urnaA, [ids[0], ids[2]]), 409);
+  assert.equal(ctx.db.um('SELECT COUNT(*) n FROM votos').n, 24);
+
+  // Aparelho novo no mesmo IP: com a urna ativa, vira outra urna; sem sinal, retoma a sessão.
+  ok(await urnaA.post('/api/urna/ping'));
+  assert.notEqual((await estado(cliente())).urna.id, urnaAId);
+  ctx.db.exec('UPDATE urnas SET ultimo_contato=1 WHERE id=?', urnaAId);
+  const outro = cliente();
+  const retomada = await estado(outro);
+  assert.equal(retomada.urna.id, urnaAId);
+  assert.deepEqual([retomada.sessao.id, retomada.sessao.feitas], [sessao.id, 1]);
+
+  ok(await outro.post('/api/urna/reiniciar'));
+  assert.equal((await estado(outro)).sessao.feitas, 0);
+  assert.equal(ctx.db.um('SELECT COUNT(*) n FROM escolhas_temporarias').n, 0);
+  ok(await urnaB.post('/api/urna/reiniciar'), 409);
+
+  for (;;) {
+    const s = (await estado(outro)).sessao;
+    const escolhas = s.categoria.id === c.id ? [s.categoria.candidatos[0].id, s.categoria.candidatos[1].id] : [primeiro(s.categoria)];
+    if (ok(await outro.post('/api/urna/voto', { sessao: s.id, categoria: s.categoria.id, candidatos: escolhas })).concluida) break;
+  }
+  assert.equal(ctx.db.um('SELECT COUNT(*) n FROM votos').n, 33);
+});
+
 test('interrupção, recuperação, transferência e bloqueio do encerramento', async () => {
   ok(await urnaA.post('/api/urna/entrar', { codigo: await codigoPara(4) }));
   let { sessao } = await estado(urnaA);
@@ -250,12 +291,12 @@ test('pausa bloqueia votos; encerramento e apuração', async () => {
 
   const r = ok(await admin.get(`/api/admin/votacoes/${vid}/resultado`));
   assert.equal(r.integro, true);
-  assert.equal(r.dados.estatisticas.participantes, 4);
-  assert.equal(r.dados.estatisticas.votos, 32);
+  assert.equal(r.dados.estatisticas.participantes, 5);
+  assert.equal(r.dados.estatisticas.votos, 41);
   assert.equal(r.dados.estatisticas.canceladas, 2);
   const [sec] = r.dados.categorias;
-  assert.deepEqual([sec.candidatos[0].votos, sec.candidatos[0].percentual, sec.candidatos[0].situacao], [3, 75, 'eleito']);
-  assert.ok(r.dados.categorias.every((c) => c.total === 4));
+  assert.deepEqual([sec.candidatos[0].votos, sec.candidatos[0].percentual, sec.candidatos[0].situacao], [4, 66.67, 'eleito']);
+  assert.ok(r.dados.categorias.every((c) => c.total === (c.id === sec.id ? 6 : 5)));
 });
 
 test('imutabilidade no banco', () => {

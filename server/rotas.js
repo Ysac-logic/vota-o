@@ -216,16 +216,6 @@ export function criarRotas(ctx) {
     res.json({ ok: true });
   });
   r.get('/admin/urnas', pode('sessoes.gerir'), (req, res) => res.json(ses.listarUrnas(ctx)));
-  r.post('/admin/urnas', pode('urnas.gerir'), (req, res) => {
-    const u = ses.criarUrna(ctx, req.body.nome);
-    registrar(req, 'urna.criada', { urna: u.id });
-    res.status(201).json(u);
-  });
-  r.post('/admin/urnas/:id/parear', pode('urnas.gerir'), (req, res) => {
-    const u = ses.gerarPareamento(ctx, num(req.params.id));
-    registrar(req, 'urna.novo_pareamento', { urna: num(req.params.id) });
-    res.json(u);
-  });
   r.delete('/admin/urnas/:id', pode('urnas.gerir'), (req, res) => {
     ses.desativarUrna(ctx, num(req.params.id));
     registrar(req, 'urna.desativada', { urna: num(req.params.id) });
@@ -336,19 +326,14 @@ export function criarRotas(ctx) {
   });
 
   /* Urna */
+  // Qualquer aparelho que abrir /urna é registrado como urna (cookie + IP).
   const aparelho = (req, res, next) => {
-    req.urna = ses.urnaPorToken(ctx, lerCookie(req, 'iml_urna'));
-    exigir(req.urna, 'Este aparelho não está pareado como urna.', 401);
     if (req.method !== 'GET') exigir(req.get('x-urna') === '1', 'Requisição inválida.', 403);
+    const cookie = lerCookie(req, 'iml_urna');
+    req.urna = ses.identificarAparelho(ctx, cookie, req.ip);
+    if (req.urna.aparelho !== cookie) res.cookie('iml_urna', req.urna.aparelho, biscoito(365 * 86400e3));
     next();
   };
-  r.post('/urna/parear', (req, res) => {
-    ctx.limitar(`parear|${req.ip}`, 10);
-    exigir(req.get('x-urna') === '1', 'Requisição inválida.', 403);
-    const { token, urna } = ses.parear(ctx, req.body.codigo);
-    auditar(db, { usuario: urna.nome, acao: 'urna.pareada', ip: req.ip });
-    res.cookie('iml_urna', token, biscoito(365 * 86400e3)).json({ ok: true });
-  });
   r.get('/urna/eventos', aparelho, (req, res) => ctx.canal.conectar(req, res, 'urna'));
   r.get('/urna/estado', aparelho, (req, res) => res.json(ses.estadoUrna(ctx, req.urna)));
   r.post('/urna/entrar', aparelho, (req, res) => {
@@ -359,6 +344,11 @@ export function criarRotas(ctx) {
   r.post('/urna/iniciar', aparelho, (req, res) => {
     const criada = ses.iniciarSessao(ctx, req.urna);
     if (criada) auditar(db, { usuario: req.urna.nome, acao: 'sessao.iniciada', detalhes: { sessao: criada }, ip: req.ip });
+    res.json(ses.estadoUrna(ctx, req.urna));
+  });
+  r.post('/urna/reiniciar', aparelho, (req, res) => {
+    ses.reiniciarSessao(ctx, req.urna);
+    auditar(db, { usuario: req.urna.nome, acao: 'sessao.reiniciada', ip: req.ip });
     res.json(ses.estadoUrna(ctx, req.urna));
   });
   r.post('/urna/voto', aparelho, (req, res) => res.json(ses.votar(ctx, req.urna, req.body)));

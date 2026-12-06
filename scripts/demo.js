@@ -2,7 +2,6 @@
 import { iniciar } from '../server/index.js';
 import { hashSenha } from '../server/seguranca.js';
 import * as cad from '../server/dominio/cadastro.js';
-import * as ses from '../server/dominio/sessoes.js';
 
 export const SENHA_DEMO = 'demo12345';
 
@@ -30,9 +29,6 @@ export function semear(ctx) {
 if (process.argv[1]?.replace(/\\/g, '/').endsWith('scripts/demo.js')) {
   const { ctx } = iniciar({ dirDados: 'dados-demo', demo: true, adminSenha: null });
   const novo = semear(ctx);
-  const nome = 'Urna Demo';
-  const existente = ctx.db.um('SELECT id, token_hash FROM urnas WHERE nome=?', nome);
-  const codigo = !existente ? ses.criarUrna(ctx, nome).codigo : !existente.token_hash ? ses.gerarPareamento(ctx, existente.id).codigo : null;
   console.log(`\nDEMONSTRAÇÃO ${novo ? 'criada' : 'carregada'} — usuários: admin, mesario, telao — senha: ${SENHA_DEMO}`);
-  if (codigo) console.log(`Código para parear a urna (válido por 15 min): ${codigo}`);
+  console.log('Urna: abra /urna em qualquer celular, tablet ou computador (sem pareamento).');
 }

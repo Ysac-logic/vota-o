@@ -59,11 +59,6 @@ async function segurarMouse(p, ms) {
 
 const escolher = (p, i = 0) => p.locator('.cartao-voto').nth(i).click();
 
-async function digitar(p, codigo) {
-  for (const n of codigo) await p.locator(`[data-tecla="${n}"]`).click();
-  await p.locator('.tecla-ok').click();
-}
-
 async function semSobras(p, rotulo) {
   const m = await p.evaluate(() => ({ w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight, vw: innerWidth, vh: innerHeight }));
   expect(m.w, `${rotulo}: rolagem horizontal`).toBeLessThanOrEqual(m.vw);
@@ -164,7 +159,7 @@ test('painel: login, criação de votação e foto com recorte', async () => {
   await expect(admin.locator('.pessoa')).toHaveCount(3);
 });
 
-test('início oficial, pareamento e sessão iniciada na urna', async () => {
+test('início oficial, aparelhos livres e sessão iniciada na urna', async () => {
   await admin.locator('#votacao').selectOption({ label: 'Eleição de Oficiais (Demonstração)' });
   await admin.getByRole('link', { name: 'Dashboard' }).click();
   await admin.getByRole('button', { name: 'INICIAR VOTAÇÃO' }).click();
@@ -174,16 +169,12 @@ test('início oficial, pareamento e sessão iniciada na urna', async () => {
 
   await admin.getByRole('link', { name: 'Controle de sessões' }).click();
   await admin.getByRole('button', { name: 'Urnas' }).click();
-  for (const [nome, aparelho] of [['Urna 1', urna], ['Urna 2', urna2]]) {
-    await admin.getByRole('button', { name: 'Nova urna' }).click();
-    await admin.getByLabel('Identificação').fill(nome);
-    await admin.getByRole('button', { name: 'Criar' }).click();
-    const codigo = (await admin.locator('.codigo-grande').innerText()).replace(/\D/g, '');
-    await admin.getByRole('button', { name: 'Fechar' }).last().click();
+  // Sem pareamento: basta abrir o endereço da urna.
+  for (const aparelho of [urna, urna2]) {
     await aparelho.goto('/urna');
-    await digitar(aparelho, codigo);
     await expect(aparelho.getByText('Votação disponível')).toBeVisible();
   }
+  await expect(admin.locator('article.item')).toHaveCount(2);
   await urna.screenshot({ path: `${telas}/urna-inicio.png` });
 
   await urna.getByRole('button', { name: 'INICIAR SESSÃO' }).click();
@@ -191,15 +182,14 @@ test('início oficial, pareamento e sessão iniciada na urna', async () => {
 });
 
 test('confirmação de 2 segundos com mouse, teclado e toque', async () => {
-  await expect(urna.locator('.cartao-voto')).toHaveCount(4);
+  // Todos os 10 candidatos aparecem na mesma tela, sem paginação.
+  await expect(urna.locator('.cartao-voto')).toHaveCount(10);
+  await expect(urna.getByRole('button', { name: /OUTROS CANDIDATOS/ })).toHaveCount(0);
   await expect(confirmar(urna)).toBeDisabled();
-  await urna.getByRole('button', { name: /OUTROS CANDIDATOS/ }).click();
-  await expect(urna.locator('#numero-pagina')).toHaveText('1 de 2');
-  await urna.getByPlaceholder('Buscar por nome').fill('joao');
-  await expect(urna.locator('.cartao-voto')).toHaveCount(1);
-  await escolher(urna);
-  await urna.getByRole('button', { name: 'Seleção principal' }).click();
+  await escolher(urna, 9);
   await escolher(urna, 1);
+  await expect(urna.locator('.cartao-voto').nth(9)).toHaveAttribute('aria-pressed', 'false');
+  await expect(urna.locator('.cartao-voto').nth(1)).toHaveAttribute('aria-pressed', 'true');
 
   await confirmar(urna).click();
   await segurarMouse(urna, 1200);
@@ -269,16 +259,25 @@ test('falha de conexão, nova tentativa e recuperação após recarregar', async
   expect(temporarias()).toBe(5);
 
   await urna.reload();
+  await expect(urna.getByRole('heading', { name: 'Votação em andamento' })).toBeVisible();
+  await urna.getByRole('button', { name: 'CONTINUAR DE ONDE PAROU' }).click();
   await categoria(urna, 6);
   for (let n = 6; n <= 8; n++) {
     await categoria(urna, n);
-    await escolher(urna);
+    if (n === 6) {
+      // Ecônomo: até 3 candidatos; o quarto toque é recusado.
+      await expect(urna.locator('.instrucao')).toContainText('até 3');
+      for (const i of [0, 1, 2, 3]) await escolher(urna, i);
+      await expect(urna.locator('.cartao-voto[aria-pressed="true"]')).toHaveCount(3);
+      await expect(urna.locator('#escolhido')).toContainText('3 de 3');
+      await urna.screenshot({ path: `${telas}/urna-economo.png` });
+    } else await escolher(urna);
     await segurarMouse(urna, 2300);
   }
   await expect(urna.getByText('VOTAÇÃO CONCLUÍDA')).toBeVisible();
   await urna.screenshot({ path: `${telas}/urna-fim.png` });
   await expect(urna.getByRole('button', { name: 'INICIAR SESSÃO' })).toBeVisible({ timeout: 10000 });
-  expect(ctx.db.um('SELECT COUNT(*) n FROM votos').n).toBe(8);
+  expect(ctx.db.um('SELECT COUNT(*) n FROM votos').n).toBe(10);
   await admin.getByRole('link', { name: 'Dashboard' }).click();
   await expect(admin.locator('.indicador', { hasText: 'Sessões concluídas' }).first().locator('strong')).toHaveText('1');
   await admin.screenshot({ path: `${telas}/admin-dashboard.png`, fullPage: true });
@@ -305,26 +304,32 @@ test('início direto e compatibilidade nas 9 resoluções', async () => {
     const m = await semSobras(urna2, `voto ${w}x${h}`);
     expect(m.h).toBeLessThanOrEqual(m.vh);
     const caixas = await urna2.locator('.cartao-voto').evaluateAll((l) => l.map((e) => e.getBoundingClientRect().toJSON()));
-    expect(caixas).toHaveLength(4);
+    expect(caixas).toHaveLength(10);
     const topo = await urna2.locator('.voto-topo').boundingBox();
     const pe = await urna2.locator('.voto-pe').boundingBox();
+    const rola = (await urna2.locator('.grade.rolagem').count()) > 0;
     for (const [i, c] of caixas.entries()) {
       expect(c.left, `${w}x${h}`).toBeGreaterThanOrEqual(0);
       expect(c.right, `${w}x${h}`).toBeLessThanOrEqual(w);
-      expect(c.top, `${w}x${h}: sobreposição no topo`).toBeGreaterThanOrEqual(topo.y + topo.height - 5);
-      expect(c.bottom, `${w}x${h}: sobreposição no rodapé`).toBeLessThanOrEqual(pe.y + 1);
-      expect(c.height).toBeGreaterThan(h * 0.25);
-      if (i) expect(c.left).toBeGreaterThanOrEqual(caixas[i - 1].right);
+      expect(c.width, `${w}x${h}: cartão pequeno demais`).toBeGreaterThanOrEqual(60);
+      if (!rola) {
+        expect(c.top, `${w}x${h}: sobreposição no topo`).toBeGreaterThanOrEqual(topo.y + topo.height - 5);
+        expect(c.bottom, `${w}x${h}: sobreposição no rodapé`).toBeLessThanOrEqual(pe.y + 1);
+      }
+      for (const o of caixas.slice(0, i)) {
+        const separados = c.left >= o.right - 1 || c.right <= o.left + 1 || c.top >= o.bottom - 1 || c.bottom <= o.top + 1;
+        expect(separados, `${w}x${h}: cartões sobrepostos`).toBe(true);
+      }
     }
     await expect(confirmar(urna2)).toBeInViewport({ ratio: 1 });
-    await expect(urna2.getByRole('button', { name: /OUTROS CANDIDATOS/ })).toBeInViewport({ ratio: 1 });
     await urna2.screenshot({ path: `${telas}/voto-${w}x${h}.png` });
   }
   await urna2.setViewportSize({ width: 667, height: 375 });
-  await urna2.getByRole('button', { name: /OUTROS CANDIDATOS/ }).click();
-  await semSobras(urna2, 'outros 667x375');
+  await urna2.waitForTimeout(450);
+  await semSobras(urna2, 'todos 667x375');
   await expect(urna2.locator('.cartao-voto').first()).toBeInViewport({ ratio: 1 });
-  await urna2.screenshot({ path: `${telas}/urna-outros.png` });
+  await expect(urna2.locator('.cartao-voto').last()).toBeInViewport({ ratio: 1 });
+  await urna2.screenshot({ path: `${telas}/urna-todos-candidatos.png` });
 });
 
 test('painel em celular vertical', async () => {

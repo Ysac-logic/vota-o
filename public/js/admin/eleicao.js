@@ -139,7 +139,7 @@ const dashboard = {
           <ul class="barras">${p.porCategoria.map((c) => html`<li><div><span>${c.nome}</span><strong>${c.votos}</strong></div><div class="barra"><span style="width:${(c.votos / maximo) * 100}%"></span></div></li>`)}</ul>
         </section>
         <section class="cartao"><h3>Urnas</h3>
-          ${p.urnas.length ? html`<ul class="urnas">${p.urnas.map((u) => html`<li><span class="ponto ${u.online ? 'on' : ''}"></span><strong>${u.nome}</strong><span>${u.online ? 'Conectada' : u.pareada ? 'Sem sinal' : 'Não pareada'}${u.sessao && ` · ${u.sessao.codigo}`}</span></li>`)}</ul>`
+          ${p.urnas.length ? html`<ul class="urnas">${p.urnas.map((u) => html`<li><span class="ponto ${u.online ? 'on' : ''}"></span><strong>${u.nome}</strong><span>${u.online ? 'Conectado' : 'Sem sinal'}${u.sessao && ` · ${u.sessao.codigo}`}</span></li>`)}</ul>`
             : html`<p class="suave">Nenhuma urna cadastrada.</p>`}
           <p class="grupo"><a class="btn btn-pequeno" href="/urna" target="_blank" rel="noopener">${icone('monitor')} Abrir urna</a></p>
         </section>
@@ -196,7 +196,8 @@ function formularioCategoria(c) {
   formulario({
     titulo: c ? 'Editar categoria' : 'Nova categoria',
     campos: [{ nome: 'nome', rotulo: 'Nome do cargo', valor: c?.nome, obrigatorio: true, total: true },
-      { nome: 'vagas', rotulo: 'Quantidade de vagas', tipo: 'number', min: 1, max: 20, valor: c?.vagas ?? 1, obrigatorio: true }],
+      { nome: 'vagas', rotulo: 'Quantidade de vagas', tipo: 'number', min: 1, max: 20, valor: c?.vagas ?? 1, obrigatorio: true },
+      { nome: 'max_escolhas', rotulo: 'Votos por eleitor (até quantos candidatos)', tipo: 'number', min: 1, max: 20, valor: c?.max_escolhas ?? 1, obrigatorio: true }],
     aoEnviar: async (d) => {
       await chamar(c ? `/admin/categorias/${c.id}` : `/admin/votacoes/${estado.votacaoId}/categorias`, d, c ? 'PUT' : 'POST');
       aviso('Categoria salva.');
@@ -226,7 +227,7 @@ const categorias = {
     const e = editavel(v);
     return html`${bloqueio(v)}<div class="barra-acoes">${e && botao('nova', 'Nova categoria', { nome: 'mais', classe: 'btn-primario' })}</div>
       <ol class="lista">${v.categorias.map((c, i) => html`<li class="cartao item">
-        <div class="linha-ordem"><span class="numero">${i + 1}</span><div><h3>${c.nome}</h3><p class="suave">${c.vagas} vaga(s) · ${c.candidatos.filter((x) => x.ativo).length} candidato(s) ativo(s)</p></div></div>
+        <div class="linha-ordem"><span class="numero">${i + 1}</span><div><h3>${c.nome}</h3><p class="suave">${c.vagas} vaga(s) · ${c.max_escolhas > 1 ? `até ${c.max_escolhas} votos por eleitor · ` : ''}${c.candidatos.filter((x) => x.ativo).length} candidato(s) ativo(s)</p></div></div>
         ${e && html`<div class="grupo">
           ${botao('subir', '', { id: c.id, nome: 'cima', titulo: 'Mover para cima', classe: 'btn-pequeno', desligado: i === 0 })}
           ${botao('descer', '', { id: c.id, nome: 'baixo', titulo: 'Mover para baixo', classe: 'btn-pequeno', desligado: i === v.categorias.length - 1 })}

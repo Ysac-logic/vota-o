@@ -18,7 +18,7 @@ npm run demo
 ```
 
 Abra `http://localhost:3000`. Usuários `admin`, `mesario` e `telao`, senha `demo12345`.
-O terminal mostra o código para parear a urna. Os dados ficam em `dados-demo/`, separados da produção.
+Abra `/urna` em qualquer aparelho para usá-lo como urna. Os dados ficam em `dados-demo/`, separados da produção.
 Para recomeçar, apague essa pasta. Não use a demonstração em eleição real.
 
 ## 3. Produção
@@ -94,7 +94,7 @@ ADMIN_SENHA=<senha forte>
 | 3. Ajustar cargos, vagas e ordem | Categorias e cargos |
 | 4. Cadastrar as pessoas (várias de uma vez), adicionar fotos e arrastar cada cartão para o cargo (até 4 principais por cargo) | Candidatos |
 | 5. Cadastrar participantes (opcional) | Controle de sessões › Participantes |
-| 6. Cadastrar urnas e parear cada aparelho em `/urna` | Controle de sessões › Urnas |
+| 6. Abrir `/urna` em cada celular, tablet ou computador (sem pareamento nem código; aparecem sozinhos na lista) | Controle de sessões › Urnas |
 | 7. Iniciar a votação | Dashboard |
 | 8. Cada eleitor toca em "INICIAR SESSÃO" e vota; ao final a urna volta à tela inicial | `/urna` |
 | 9. Encerrar (exige digitar `ENCERRAR` e a senha) | Dashboard |
@@ -113,7 +113,8 @@ Clique uma vez na tela do telão para liberar o áudio.
 ### Problemas durante a votação
 
 - **Urna sem rede:** o voto não avança sem confirmação do servidor; o reenvio não duplica.
-- **Urna recarregada ou reconectada:** a sessão continua na categoria pendente.
+- **Urna recarregada, fechada ou reconectada:** o aparelho é reconhecido pelo cookie e pelo IP; a urna oferece "Continuar de onde parou" ou "Reiniciar do começo". Os votos só são contabilizados ao concluir a sessão.
+- **Votos por categoria:** configurável em Categorias (Ecônomo: até 3 candidatos por eleitor).
 - **Aparelho com defeito:** "Transferir" a sessão para outra urna, ou "Cancelar" (votos parciais são descartados).
 - **Eleitor saiu no meio da votação:** "Cancelar" a sessão em Controle de sessões antes que outra pessoa use a urna.
 

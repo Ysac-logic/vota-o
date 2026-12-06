@@ -5,6 +5,8 @@ export const CATEGORIAS_PADRAO = ['Secretário', 'Tesoureiro', 'Diretor de Patri
   'Vice-Tesoureiro', 'Ecônomo', 'Diretor de Missões', 'Superintendente da Escola Bíblica Dominical (EBD)'];
 export const CRITERIOS = { membresia: 'maior tempo de membresia', idade: 'maior idade' };
 export const MAX_PRINCIPAIS = 4;
+// Ecônomos: cada eleitor pode escolher até 3; demais categorias, 1.
+const escolhasPadrao = (nome) => (/ec.nomo/i.test(nome) ? 3 : 1);
 const EDITAVEL = ['rascunho', 'aguardando'];
 const normalizar = (s) => s.trim().replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR');
 
@@ -93,7 +95,7 @@ export function criarVotacao(db, d) {
   const id = randomUUID();
   db.tx(() => {
     inserirVotacao(db, id, camposVotacao(db, d));
-    nomes.forEach((nome, i) => db.exec('INSERT INTO categorias (votacao_id,nome,ordem) VALUES (?,?,?)', id, nome, i + 1));
+    nomes.forEach((nome, i) => db.exec('INSERT INTO categorias (votacao_id,nome,ordem,max_escolhas) VALUES (?,?,?,?)', id, nome, i + 1, escolhasPadrao(nome)));
   });
   return id;
 }
@@ -132,7 +134,8 @@ export function duplicarVotacao(db, id, { nome, filtro } = {}) {
     for (const c of origem.categorias) {
       const escolha = filtro ? filtro(c) : { vagas: c.vagas, candidatos: c.candidatos };
       if (!escolha) continue;
-      const cat = db.exec('INSERT INTO categorias (votacao_id,nome,ordem,vagas) VALUES (?,?,?,?)', novo, c.nome, ++ordem, escolha.vagas).lastInsertRowid;
+      const cat = db.exec('INSERT INTO categorias (votacao_id,nome,ordem,vagas,max_escolhas) VALUES (?,?,?,?,?)',
+        novo, c.nome, ++ordem, escolha.vagas, c.max_escolhas ?? 1).lastInsertRowid;
       escolha.candidatos.forEach((x, i) => db.exec(`INSERT INTO candidatos
         (categoria_id,nome,nome_exibicao,foto_id,descricao,ordem,ativo,principal,nascimento,membresia) VALUES (?,?,?,?,?,?,?,?,?,?)`,
         cat, x.nome, x.nome_exibicao, x.foto_id, x.descricao, i + 1, x.ativo,
@@ -179,8 +182,9 @@ export function criarCategoria(db, votacaoId, d) {
   editavel(db, votacaoId);
   const nome = texto(d.nome, 'Nome da categoria');
   const ordem = db.um('SELECT COALESCE(MAX(ordem),0)+1 n FROM categorias WHERE votacao_id=?', votacaoId).n;
-  return Number(db.exec('INSERT INTO categorias (votacao_id,nome,ordem,vagas) VALUES (?,?,?,?)',
-    votacaoId, nome, ordem, inteiro(d.vagas ?? 1, 'Vagas', { min: 1, max: 20 })).lastInsertRowid);
+  return Number(db.exec('INSERT INTO categorias (votacao_id,nome,ordem,vagas,max_escolhas) VALUES (?,?,?,?,?)',
+    votacaoId, nome, ordem, inteiro(d.vagas ?? 1, 'Vagas', { min: 1, max: 20 }),
+    inteiro(d.max_escolhas ?? escolhasPadrao(nome), 'Votos por eleitor', { min: 1, max: 20 })).lastInsertRowid);
 }
 
 export function categoria(db, id) {
@@ -192,8 +196,9 @@ export function categoria(db, id) {
 export function editarCategoria(db, id, d) {
   const c = categoria(db, id);
   editavel(db, c.votacao_id);
-  db.exec('UPDATE categorias SET nome=?, vagas=? WHERE id=?', texto(d.nome ?? c.nome, 'Nome da categoria'),
-    inteiro(d.vagas ?? c.vagas, 'Vagas', { min: 1, max: 20 }), id);
+  db.exec('UPDATE categorias SET nome=?, vagas=?, max_escolhas=? WHERE id=?', texto(d.nome ?? c.nome, 'Nome da categoria'),
+    inteiro(d.vagas ?? c.vagas, 'Vagas', { min: 1, max: 20 }),
+    inteiro(d.max_escolhas ?? c.max_escolhas, 'Votos por eleitor', { min: 1, max: 20 }), id);
 }
 
 export function excluirCategoria(db, id) {
